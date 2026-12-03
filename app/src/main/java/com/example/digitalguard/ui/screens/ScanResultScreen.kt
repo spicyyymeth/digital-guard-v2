@@ -253,7 +253,7 @@ fun ScanResultScreen(
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SafeGreen,
-                                contentColor = Color(0xFF042214)
+                                contentColor = Color.White
                             )
                         ) {
                             Icon(

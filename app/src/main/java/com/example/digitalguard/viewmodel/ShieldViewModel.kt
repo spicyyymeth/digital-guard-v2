@@ -34,6 +34,8 @@ enum class AppScreen {
 
 data class ShieldUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
+    val backStack: List<AppScreen> = emptyList(),
+    val lastSafeBrowserUrl: String? = null,
     val urlInput: String = "",
     val isScanning: Boolean = false,
     val scanningUrl: String = "",
@@ -119,11 +121,13 @@ class ShieldViewModel(
             it.copy(
                 urlInput = trimmed,
                 launchedFromExternalIntent = true,
+                backStack = emptyList(),
+                lastSafeBrowserUrl = null,
                 browserError = null,
                 statusBannerMessage = null
             )
         }
-        scanAndRoute(trimmed, ScanSource.EXTERNAL_LINK)
+        scanAndRoute(trimmed, ScanSource.EXTERNAL_LINK, pushOriginToBackStack = false)
     }
 
     fun scanEnteredUrl() {
@@ -144,16 +148,39 @@ class ShieldViewModel(
             ?: _uiState.value.urlInput
         if (target.isNotBlank()) {
             val source = _uiState.value.currentScanResult?.source ?: ScanSource.MANUAL
-            scanAndRoute(target, source)
+            scanAndRoute(target, source, pushOriginToBackStack = false)
         }
     }
 
-    fun scanAndRoute(rawUrl: String, source: ScanSource = ScanSource.MANUAL) {
+    fun scanAndRoute(
+        rawUrl: String,
+        source: ScanSource = ScanSource.MANUAL,
+        pushOriginToBackStack: Boolean = true
+    ) {
         activeScanJob?.cancel()
         activeScanJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                val origin = state.currentScreen
+                val updatedBackStack = if (
+                    pushOriginToBackStack &&
+                    origin != AppScreen.SCANNING &&
+                    state.backStack.lastOrNull() != origin
+                ) {
+                    state.backStack + origin
+                } else {
+                    state.backStack
+                }
+                val savedBrowserUrl = if (
+                    origin == AppScreen.BROWSER && !state.activeBrowserUrl.isNullOrBlank()
+                ) {
+                    state.activeBrowserUrl
+                } else {
+                    state.lastSafeBrowserUrl
+                }
+                state.copy(
                     currentScreen = AppScreen.SCANNING,
+                    backStack = updatedBackStack,
+                    lastSafeBrowserUrl = savedBrowserUrl,
                     isScanning = true,
                     scanningUrl = rawUrl,
                     scanningStage = 0,
@@ -197,12 +224,21 @@ class ShieldViewModel(
                 } else {
                     state.browserApprovedUrls
                 }
+                val finalBackStack = if (
+                    nextScreen == AppScreen.BROWSER &&
+                    state.backStack.lastOrNull() == AppScreen.BROWSER
+                ) {
+                    state.backStack.dropLast(1)
+                } else {
+                    state.backStack
+                }
                 state.copy(
                     isScanning = false,
                     scanningStage = 3,
                     urlInput = result.normalizedUrl.ifBlank { rawUrl },
                     currentScanResult = result,
                     currentScreen = nextScreen,
+                    backStack = finalBackStack,
                     adGuardBlockedCount = if (shouldAutoOpenWebView) 0 else state.adGuardBlockedCount,
                     activeBrowserUrl = if (shouldAutoOpenWebView) {
                         result.normalizedUrl
@@ -221,8 +257,15 @@ class ShieldViewModel(
         val result = _uiState.value.currentScanResult ?: return
         if (!result.isValidForBrowsing) return
         _uiState.update { state ->
+            val updatedBackStack = if (state.backStack.lastOrNull() != state.currentScreen) {
+                state.backStack + state.currentScreen
+            } else {
+                state.backStack
+            }
             state.copy(
                 currentScreen = AppScreen.BROWSER,
+                backStack = updatedBackStack,
+                lastSafeBrowserUrl = result.normalizedUrl,
                 activeBrowserUrl = result.normalizedUrl,
                 browserApprovedUrls = state.browserApprovedUrls + normalizeUrlKey(result.normalizedUrl),
                 adGuardBlockedCount = 0,
@@ -294,10 +337,20 @@ class ShieldViewModel(
             isValidForBrowsing = false,
             source = ScanSource.BROWSER_NAVIGATION
         )
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val updatedBackStack = if (
+                state.currentScreen == AppScreen.BROWSER &&
+                state.backStack.lastOrNull() != AppScreen.BROWSER
+            ) {
+                state.backStack + AppScreen.BROWSER
+            } else {
+                state.backStack
+            }
+            state.copy(
                 currentScanResult = blockedResult,
                 currentScreen = AppScreen.WARNING,
+                backStack = updatedBackStack,
+                lastSafeBrowserUrl = state.activeBrowserUrl ?: state.lastSafeBrowserUrl,
                 activeBrowserUrl = null
             )
         }
@@ -363,7 +416,17 @@ class ShieldViewModel(
 
     fun openScanDetailsFromWarning() {
         if (_uiState.value.currentScanResult != null) {
-            _uiState.update { it.copy(currentScreen = AppScreen.SCAN_RESULT) }
+            _uiState.update { state ->
+                val updatedBackStack = if (state.backStack.lastOrNull() != AppScreen.WARNING) {
+                    state.backStack + AppScreen.WARNING
+                } else {
+                    state.backStack
+                }
+                state.copy(
+                    currentScreen = AppScreen.SCAN_RESULT,
+                    backStack = updatedBackStack
+                )
+            }
         }
     }
 
@@ -401,11 +464,17 @@ class ShieldViewModel(
             scannedAtMillis = record.timestampMillis,
             source = record.source
         )
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val updatedBackStack = if (state.backStack.lastOrNull() != state.currentScreen) {
+                state.backStack + state.currentScreen
+            } else {
+                state.backStack
+            }
+            state.copy(
                 launchedFromExternalIntent = false,
                 currentScanResult = result,
                 urlInput = record.url,
+                backStack = updatedBackStack,
                 currentScreen = if (result.riskLevel == RiskLevel.HIGH_RISK) {
                     AppScreen.WARNING
                 } else {
@@ -419,10 +488,67 @@ class ShieldViewModel(
         val activeUrl = _uiState.value.activeBrowserUrl ?: return
         val current = _uiState.value.currentScanResult
         if (current != null && current.normalizedUrl == activeUrl) {
-            _uiState.update { it.copy(currentScreen = AppScreen.SCAN_RESULT) }
+            _uiState.update { state ->
+                val updatedBackStack = if (state.backStack.lastOrNull() != AppScreen.BROWSER) {
+                    state.backStack + AppScreen.BROWSER
+                } else {
+                    state.backStack
+                }
+                state.copy(
+                    currentScreen = AppScreen.SCAN_RESULT,
+                    backStack = updatedBackStack,
+                    lastSafeBrowserUrl = activeUrl
+                )
+            }
         } else {
             scanAndRoute(activeUrl, ScanSource.BROWSER_NAVIGATION)
         }
+    }
+
+    /**
+     * Routes back to the previous screen/event in the back stack.
+     * Returns true if handled within the app, or false if the Activity should finish()
+     * (e.g. returning to the originating app when opened via an external link).
+     */
+    fun navigateBack(): Boolean {
+        val state = _uiState.value
+        activeScanJob?.cancel()
+
+        if (state.backStack.isNotEmpty()) {
+            val previousScreen = state.backStack.last()
+            val remainingStack = state.backStack.dropLast(1)
+            _uiState.update { current ->
+                current.copy(
+                    currentScreen = previousScreen,
+                    backStack = remainingStack,
+                    isScanning = false,
+                    browserError = null,
+                    statusBannerMessage = null,
+                    activeBrowserUrl = when (previousScreen) {
+                        AppScreen.BROWSER -> current.activeBrowserUrl ?: current.lastSafeBrowserUrl
+                        AppScreen.HOME -> null
+                        else -> current.activeBrowserUrl
+                    },
+                    launchedFromExternalIntent = if (previousScreen == AppScreen.HOME) {
+                        false
+                    } else {
+                        current.launchedFromExternalIntent
+                    }
+                )
+            }
+            return true
+        }
+
+        if (state.launchedFromExternalIntent && state.currentScreen != AppScreen.HOME) {
+            return false
+        }
+
+        if (state.currentScreen != AppScreen.HOME) {
+            goBackToSafety()
+            return true
+        }
+
+        return false
     }
 
     fun goBackToSafety() {
@@ -430,6 +556,8 @@ class ShieldViewModel(
         _uiState.update {
             it.copy(
                 currentScreen = AppScreen.HOME,
+                backStack = emptyList(),
+                lastSafeBrowserUrl = null,
                 isScanning = false,
                 launchedFromExternalIntent = false,
                 activeBrowserUrl = null,
@@ -440,7 +568,20 @@ class ShieldViewModel(
     }
 
     fun openSettings() {
-        _uiState.update { it.copy(currentScreen = AppScreen.SETTINGS) }
+        _uiState.update { state ->
+            val updatedBackStack = if (
+                state.currentScreen != AppScreen.SETTINGS &&
+                state.backStack.lastOrNull() != state.currentScreen
+            ) {
+                state.backStack + state.currentScreen
+            } else {
+                state.backStack
+            }
+            state.copy(
+                currentScreen = AppScreen.SETTINGS,
+                backStack = updatedBackStack
+            )
+        }
     }
 
     fun navigateHome() {
@@ -448,8 +589,11 @@ class ShieldViewModel(
         _uiState.update {
             it.copy(
                 currentScreen = AppScreen.HOME,
+                backStack = emptyList(),
+                lastSafeBrowserUrl = null,
                 isScanning = false,
                 launchedFromExternalIntent = false,
+                activeBrowserUrl = null,
                 browserError = null
             )
         }

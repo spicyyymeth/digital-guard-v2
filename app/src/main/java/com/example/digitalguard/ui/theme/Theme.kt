@@ -1,17 +1,17 @@
 package com.example.digitalguard.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val DigitalGuardColorScheme = darkColorScheme(
+private val DigitalGuardColorScheme = lightColorScheme(
     primary = ShieldBlue,
     onPrimary = Color.White,
     primaryContainer = ShieldBlueContainer,
     onPrimaryContainer = OnShieldBlueContainer,
     secondary = ShieldBlueLight,
-    onSecondary = NavyBackground,
+    onSecondary = Color.White,
     secondaryContainer = NavySurfaceVariant,
     onSecondaryContainer = TextPrimary,
     background = NavyBackground,

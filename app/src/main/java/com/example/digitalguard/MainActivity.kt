@@ -2,8 +2,10 @@ package com.example.digitalguard
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -49,7 +51,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.WHITE, Color.WHITE),
+            navigationBarStyle = SystemBarStyle.light(Color.WHITE, Color.WHITE)
+        )
 
         val appContext = applicationContext
         val repository = ShieldRepository(
@@ -93,18 +98,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Back button handling: return to originating app if opened via ACTION_VIEW,
-                // otherwise return to Digital Guard Home screen.
+                // Back button handling: route back to the previous screen/event,
+                // or return to the originating app if opened via ACTION_VIEW at the root.
                 BackHandler(
                     enabled = uiState.currentScreen == AppScreen.SETTINGS ||
                         uiState.currentScreen == AppScreen.SCANNING ||
                         uiState.currentScreen == AppScreen.SCAN_RESULT ||
                         uiState.currentScreen == AppScreen.WARNING
                 ) {
-                    if (uiState.launchedFromExternalIntent && uiState.currentScreen != AppScreen.SETTINGS) {
+                    if (!viewModel.navigateBack()) {
                         finish()
-                    } else {
-                        viewModel.goBackToSafety()
                     }
                 }
 
@@ -140,10 +143,8 @@ class MainActivity : ComponentActivity() {
                                 WarningScreen(
                                     result = result,
                                     onGoBackToSafety = {
-                                        if (uiState.launchedFromExternalIntent) {
+                                        if (!viewModel.navigateBack()) {
                                             finish()
-                                        } else {
-                                            viewModel.goBackToSafety()
                                         }
                                     },
                                     onViewDetails = viewModel::openScanDetailsFromWarning,
@@ -162,10 +163,8 @@ class MainActivity : ComponentActivity() {
                                     onOpenInBrowser = viewModel::proceedToBrowserFromResult,
                                     onRetryScan = viewModel::retryCurrentScan,
                                     onGoBackToSafety = {
-                                        if (uiState.launchedFromExternalIntent) {
+                                        if (!viewModel.navigateBack()) {
                                             finish()
-                                        } else {
-                                            viewModel.goBackToSafety()
                                         }
                                     },
                                     modifier = contentModifier
@@ -195,6 +194,11 @@ class MainActivity : ComponentActivity() {
                                     onLoadError = viewModel::onBrowserLoadError,
                                     onClearError = viewModel::clearBrowserError,
                                     onOpenSecurityReport = viewModel::openCurrentPageScanReport,
+                                    onNavigateBack = {
+                                        if (!viewModel.navigateBack()) {
+                                            finish()
+                                        }
+                                    },
                                     onNavigateHome = viewModel::navigateHome,
                                     modifier = contentModifier
                                 )
@@ -206,7 +210,11 @@ class MainActivity : ComponentActivity() {
                         AppScreen.SETTINGS -> {
                             SettingsScreen(
                                 uiState = uiState,
-                                onBack = viewModel::navigateHome,
+                                onBack = {
+                                    if (!viewModel.navigateBack()) {
+                                        viewModel.navigateHome()
+                                    }
+                                },
                                 onRequestBrowserRole = { requestDefaultBrowserFlow() },
                                 onOpenDefaultAppsSettings = { openDefaultAppsSettings() },
                                 onOpenNetworkSettings = { openNetworkSettings() },

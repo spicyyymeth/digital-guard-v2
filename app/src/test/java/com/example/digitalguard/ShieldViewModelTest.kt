@@ -144,4 +144,56 @@ class ShieldViewModelTest {
         assertEquals(RiskLevel.HIGH_RISK, state.currentScanResult?.riskLevel)
         assertNull(state.activeBrowserUrl)
     }
+
+    @Test
+    fun navigateBack_fromSecurityReportInBrowser_returnsToBrowser() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        vm.handleExternalIntentUrl("https://www.wikipedia.org/wiki/Phishing")
+        advanceUntilIdle()
+        assertEquals(AppScreen.BROWSER, vm.uiState.value.currentScreen)
+
+        vm.openCurrentPageScanReport()
+        assertEquals(AppScreen.SCAN_RESULT, vm.uiState.value.currentScreen)
+
+        val handled = vm.navigateBack()
+        assertTrue(handled)
+        assertEquals(AppScreen.BROWSER, vm.uiState.value.currentScreen)
+        assertEquals("https://www.wikipedia.org/wiki/Phishing", vm.uiState.value.activeBrowserUrl)
+    }
+
+    @Test
+    fun navigateBack_fromViewDetailsOnWarning_returnsToWarningThenOrigin() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        vm.onUrlInputChanged("https://paypal.com.verify-user.xyz/login")
+        vm.scanEnteredUrl()
+        advanceUntilIdle()
+        assertEquals(AppScreen.WARNING, vm.uiState.value.currentScreen)
+
+        vm.openScanDetailsFromWarning()
+        assertEquals(AppScreen.SCAN_RESULT, vm.uiState.value.currentScreen)
+
+        assertTrue(vm.navigateBack())
+        assertEquals(AppScreen.WARNING, vm.uiState.value.currentScreen)
+
+        assertTrue(vm.navigateBack())
+        assertEquals(AppScreen.HOME, vm.uiState.value.currentScreen)
+    }
+
+    @Test
+    fun navigateBack_fromExternalIntentRoot_returnsFalseToExitToOriginatingApp() = runTest(testDispatcher) {
+        val vm = createViewModel()
+        vm.handleExternalIntentUrl("https://paypal.com.verify-user.xyz/login")
+        advanceUntilIdle()
+        assertEquals(AppScreen.WARNING, vm.uiState.value.currentScreen)
+
+        vm.openScanDetailsFromWarning()
+        assertEquals(AppScreen.SCAN_RESULT, vm.uiState.value.currentScreen)
+
+        // First back returns to Warning
+        assertTrue(vm.navigateBack())
+        assertEquals(AppScreen.WARNING, vm.uiState.value.currentScreen)
+
+        // Second back at root of external intent returns false so Activity finishes
+        assertFalse(vm.navigateBack())
+    }
 }

@@ -100,6 +100,7 @@ fun BrowserScreen(
     onLoadError: (String) -> Unit,
     onClearError: () -> Unit,
     onOpenSecurityReport: () -> Unit,
+    onNavigateBack: () -> Unit,
     onNavigateHome: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -110,7 +111,6 @@ fun BrowserScreen(
     var isLoading by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
-    var jsEnabled by remember { mutableStateOf(true) }
     var lastLoadedUrl by remember { mutableStateOf("") }
 
     val latestIsUrlApproved by rememberUpdatedState(isUrlApproved)
@@ -130,7 +130,7 @@ fun BrowserScreen(
             )
 
             settings.apply {
-                javaScriptEnabled = jsEnabled
+                javaScriptEnabled = true
                 domStorageEnabled = true
                 allowFileAccess = false
                 allowContentAccess = false
@@ -305,10 +305,6 @@ fun BrowserScreen(
         }
     }
 
-    LaunchedEffect(jsEnabled) {
-        webView.settings.javaScriptEnabled = jsEnabled
-    }
-
     LaunchedEffect(activeUrl) {
         if (activeUrl.isNotBlank() && activeUrl != lastLoadedUrl && isUrlApproved(activeUrl)) {
             lastLoadedUrl = activeUrl
@@ -327,7 +323,7 @@ fun BrowserScreen(
         if (webView.canGoBack()) {
             webView.goBack()
         } else {
-            onNavigateHome()
+            onNavigateBack()
         }
     }
 
@@ -359,7 +355,7 @@ fun BrowserScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
-                                if (webView.canGoBack()) webView.goBack() else onNavigateHome()
+                                if (webView.canGoBack()) webView.goBack() else onNavigateBack()
                             },
                             modifier = Modifier.size(46.dp)
                         ) {
@@ -434,24 +430,6 @@ fun BrowserScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (adGuardEnabled) SafeGreen else TextSecondary,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                            )
-                        }
-
-                        // JavaScript toggle chip
-                        Surface(
-                            onClick = {
-                                jsEnabled = !jsEnabled
-                                webView.reload()
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = NavySurfaceVariant,
-                            border = BorderStroke(1.dp, NavyBorder)
-                        ) {
-                            Text(
-                                text = if (jsEnabled) "JS On" else "JS Off",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextSecondary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
 

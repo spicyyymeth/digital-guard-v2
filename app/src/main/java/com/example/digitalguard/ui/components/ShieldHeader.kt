@@ -83,7 +83,7 @@ fun ShieldHeader(
                                 )
                         )
                         Text(
-                            text = if (isProtectionActive) "Pre-Load Shield Active" else "Shield Paused",
+                            text = if (isProtectionActive) "Safe Link Browser Active" else "Shield Paused",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )

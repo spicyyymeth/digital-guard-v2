@@ -120,7 +120,7 @@ fun WarningScreen(
                         Text(
                             text = result.host,
                             style = MaterialTheme.typography.titleLarge,
-                            color = Color.White
+                            color = DangerRedText
                         )
                     }
                     Text(
@@ -131,7 +131,7 @@ fun WarningScreen(
                     Text(
                         text = result.normalizedUrl.ifBlank { result.rawInput },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.9f)
+                        color = DangerRedText.copy(alpha = 0.9f)
                     )
                     Text(
                         text = "Digital Guard stopped this website before it could load.",

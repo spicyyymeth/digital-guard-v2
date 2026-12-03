@@ -1,7 +1,9 @@
 package com.example.digitalguard.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,10 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -26,13 +29,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.digitalguard.domain.model.ScanRecord
 import com.example.digitalguard.ui.components.AddressBar
@@ -66,9 +69,11 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             ShieldHeader(
@@ -77,22 +82,143 @@ fun HomeScreen(
             )
         }
 
-        // Protection Status Card
+        // Safety Browser Hero + Address Bar
         item {
             Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (uiState.isDefaultBrowser) SafeGreenContainer else ShieldBlueContainer
-                ),
-                border = BorderStroke(
-                    1.dp,
-                    if (uiState.isDefaultBrowser) SafeGreen.copy(alpha = 0.5f) else ShieldBlue.copy(alpha = 0.5f)
-                )
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.5.dp, NavyBorder),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = SafeGreenContainer
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = SafeGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Safety Browser",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SafeGreenText
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = NavySurfaceVariant
+                        ) {
+                            Text(
+                                text = if (uiState.adGuardEnabled) "AdGuard DNS On" else "AdGuard Off",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Browse & Check Links Safely",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Text(
+                        text = "Digital Guard's main job is checking links you tap in other apps before they open. You can also paste or type any web address below.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+
+                    AddressBar(
+                        value = uiState.urlInput,
+                        onValueChange = onUrlInputChange,
+                        onSubmit = onScanClick,
+                        placeholderText = "Enter or paste a link to check & browse..."
+                    )
+
+                    if (!uiState.statusBannerMessage.isNullOrBlank()) {
+                        Text(
+                            text = uiState.statusBannerMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CautionAmberText
+                        )
+                    }
+
+                    Button(
+                        onClick = onScanClick,
+                        enabled = !uiState.isScanning,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ShieldBlue,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        if (uiState.isScanning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = Color.White,
+                                strokeWidth = 2.5.dp
+                            )
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Text(
+                                text = "Checking Link Safety...",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = "Check & Open Safely",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // External App Link Protection Status Card
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (uiState.isDefaultBrowser) SafeGreenContainer else NavySurface
+                ),
+                border = BorderStroke(
+                    1.dp,
+                    if (uiState.isDefaultBrowser) SafeGreen.copy(alpha = 0.45f) else NavyBorder
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -103,42 +229,80 @@ fun HomeScreen(
                             imageVector = if (uiState.isDefaultBrowser) Icons.Rounded.CheckCircle else ShieldIcons.Shield,
                             contentDescription = null,
                             tint = if (uiState.isDefaultBrowser) SafeGreen else ShieldBlue,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                         Text(
                             text = if (uiState.isDefaultBrowser) {
-                                "Automatic Link Protection Active"
+                                "Checking Links from Other Apps: ON"
                             } else {
-                                "Set Digital Guard as Default Browser"
+                                "Enable Automatic Link Checking"
                             },
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (uiState.isDefaultBrowser) SafeGreenText else MaterialTheme.colorScheme.onPrimaryContainer
+                            color = if (uiState.isDefaultBrowser) SafeGreenText else MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     Text(
                         text = if (uiState.isDefaultBrowser) {
-                            "When you tap links in WhatsApp, SMS, or email, Digital Guard checks them before loading the page."
+                            "Links you tap in WhatsApp, SMS, or email are automatically routed here and scanned before loading."
                         } else {
-                            "To automatically check links you tap in WhatsApp, SMS, or email, set Digital Guard Shield as your default browser."
+                            "Set Digital Guard as your default browser so links tapped in WhatsApp, SMS, or email are checked automatically."
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = if (uiState.isDefaultBrowser) SafeGreenText.copy(alpha = 0.9f) else TextSecondary
                     )
 
                     if (!uiState.isDefaultBrowser) {
-                        OutlinedButton(
+                        Button(
                             onClick = onRequestDefaultBrowser,
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.5.dp, ShieldBlue),
-                            modifier = Modifier.height(48.dp)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ShieldBlue,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
                         ) {
                             Text(
-                                text = "Set as Default Browser",
+                                text = "Set as Default Safety Browser",
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // How It Works Strip
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = NavySurface),
+                border = BorderStroke(1.dp, NavyBorder)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    SafetyStepBadge(
+                        step = "1",
+                        label = "Tap link in\nany app",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SafetyStepBadge(
+                        step = "2",
+                        label = "Shield scans\nfor threats",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SafetyStepBadge(
+                        step = "3",
+                        label = "Safe opens,\nrisks block",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -172,80 +336,7 @@ fun HomeScreen(
             }
         }
 
-        // URL Input + Scan Button Card
-        item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = NavySurface),
-                border = BorderStroke(1.dp, NavyBorder)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text(
-                        text = "Check a Website Link",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    AddressBar(
-                        value = uiState.urlInput,
-                        onValueChange = onUrlInputChange,
-                        onSubmit = onScanClick
-                    )
-
-                    if (!uiState.statusBannerMessage.isNullOrBlank()) {
-                        Text(
-                            text = uiState.statusBannerMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = CautionAmberText
-                        )
-                    }
-
-                    Button(
-                        onClick = onScanClick,
-                        enabled = !uiState.isScanning,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ShieldBlue,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        if (uiState.isScanning) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color.White,
-                                strokeWidth = 2.5.dp
-                            )
-                            Spacer(modifier = Modifier.size(12.dp))
-                            Text(
-                                text = "Checking Link Safety...",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.size(10.dp))
-                            Text(
-                                text = "Scan Link",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Recent Scan History Header
+        // Recent Checked Links Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -253,7 +344,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Recent Scan History",
+                    text = "Recent Checked Links",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -271,10 +362,11 @@ fun HomeScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = NavySurfaceVariant)
+                    colors = CardDefaults.cardColors(containerColor = NavySurface),
+                    border = BorderStroke(1.dp, NavyBorder)
                 ) {
                     Text(
-                        text = "No links scanned yet. Paste a link above or tap a link from WhatsApp, SMS, or email to inspect it here.",
+                        text = "No links checked yet. Tap a link in WhatsApp, SMS, or email — or paste one above — to inspect it safely.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                         modifier = Modifier.padding(18.dp)
@@ -295,44 +387,38 @@ fun HomeScreen(
                 )
             }
         }
+    }
+}
 
-        // Protection Info Card
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = NavySurface),
-                border = BorderStroke(1.dp, NavyBorder)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = ShieldBlue
-                        )
-                        Text(
-                            text = "Good to Know",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                    Text(
-                        text = "• Digital Guard inspects web links before opening them in the browser.\n" +
-                            "• Even with a clean check, never share bank PINs, passwords, or OTPs unless you are sure of the sender.\n" +
-                            "• Links opened inside another app's built-in viewer (such as Chrome or social media in-app browsers) are controlled by that app.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                }
-            }
+@Composable
+private fun SafetyStepBadge(
+    step: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .background(ShieldBlueContainer, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = step,
+                style = MaterialTheme.typography.labelMedium,
+                color = ShieldBlue
+            )
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = TextSecondary,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
