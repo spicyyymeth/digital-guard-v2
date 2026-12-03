@@ -303,6 +303,7 @@ class UrlAnalyzer {
             // 10. Misleading domain structures / brand spoofing / typosquatting
             checkBrandSpoofing(
                 baseDomain = baseDomain,
+                fullHost = asciiHost,
                 subdomainLabels = subdomainLabels,
                 reasons = reasons
             )
@@ -341,7 +342,7 @@ class UrlAnalyzer {
                 )
             }
 
-            if (matchedUrgentKeywords.size >= 2 && tld !in HIGH_ABUSE_TLDS && !isTrustedBrandBase(baseDomain)) {
+            if (matchedUrgentKeywords.size >= 2 && tld !in HIGH_ABUSE_TLDS && !isTrustedBrandBase(baseDomain, asciiHost)) {
                 reasons.add(
                     RiskReason(
                         id = "suspicious_phishing_keywords",
@@ -470,20 +471,44 @@ class UrlAnalyzer {
 
     private fun checkBrandSpoofing(
         baseDomain: String,
+        fullHost: String,
         subdomainLabels: List<String>,
         reasons: MutableList<RiskReason>
     ) {
-        val baseWithoutTld = baseDomain.substringBefore('.')
-
-        // If the registrable domain itself IS an official brand domain, do not flag
-        if (isTrustedBrandBase(baseDomain)) {
+        // Exact/legitimate eTLD+1 or allowlisted host matches pass without brand-spoofing flags.
+        if (isExplicitlyTrustedDomain(baseDomain, fullHost)) {
             return
         }
 
-        // Check brand names placed in subdomains (e.g., paypal.com.verify-login.xyz)
-        val spoofedInSubdomain = SENSITIVE_BRANDS.firstOrNull { brand ->
-            subdomainLabels.any { label -> label == brand || label.contains(brand) }
+        val isBankInRegistrable = TrustedIndianDomains.isLegitimateBankInRegistrableDomain(baseDomain)
+        val baseWithoutTld = baseDomain.substringBefore('.')
+        val tld = baseDomain.substringAfter('.', "")
+        val hyphenParts = baseWithoutTld.split('-')
+        val dehyphenatedBase = baseWithoutTld.replace("-", "")
+
+        // 1. Subdomain spoofing:
+        //    a) Full trusted domain embedded inside subdomain (e.g., sbi.co.in.evil.com, yes.bank.in.phish.xyz)
+        val subJoined = subdomainLabels.joinToString(".")
+        val embeddedTrustedSub = TRUSTED_EXACT_DOMAINS.firstOrNull { trusted ->
+            subJoined == trusted ||
+                subJoined.startsWith("$trusted.") ||
+                subJoined.endsWith(".$trusted") ||
+                subJoined.contains(".$trusted.")
         }
+        if (embeddedTrustedSub != null) {
+            reasons.add(
+                RiskReason(
+                    id = "brand_in_subdomain",
+                    title = "Impersonates '$embeddedTrustedSub' in a subdomain",
+                    description = "This link puts '$embeddedTrustedSub' at the front, but the real website owner is '$baseDomain'. This is a very common phishing trick.",
+                    severity = ReasonSeverity.DANGER
+                )
+            )
+            return
+        }
+
+        //    b) Brand names placed in subdomains (e.g., paypal.com.verify-login.xyz, sbi.evil.com)
+        val spoofedInSubdomain = findSpoofedBrandInSubdomains(subdomainLabels)
         if (spoofedInSubdomain != null) {
             reasons.add(
                 RiskReason(
@@ -496,15 +521,13 @@ class UrlAnalyzer {
             return
         }
 
-        // Check brand name combined with hyphens or urgency words in an unrelated domain
-        val hyphenParts = baseWithoutTld.split('-')
-        val brandInBase = SENSITIVE_BRANDS.firstOrNull { brand ->
-            baseWithoutTld != brand && (hyphenParts.contains(brand) || baseWithoutTld.contains(brand))
-        }
+        // 2. Combo-squatting / hyphenated lures (e.g., hdfc-kyc.com, sbi-login.bank.in, myhdfcbank.com)
+        val brandInBase = findBrandInComboDomain(baseWithoutTld, hyphenParts, dehyphenatedBase)
         if (brandInBase != null) {
-            val hasDeceptiveWord = DECEPTIVE_DOMAIN_WORDS.any { baseWithoutTld.contains(it) } ||
+            val isComboSquat = brandInBase in STRICT_COMBO_BRANDS ||
+                DECEPTIVE_DOMAIN_WORDS.any { baseWithoutTld.contains(it) } ||
                 hyphenParts.size >= 2
-            if (hasDeceptiveWord) {
+            if (isComboSquat) {
                 reasons.add(
                     RiskReason(
                         id = "misleading_brand_domain",
@@ -517,7 +540,43 @@ class UrlAnalyzer {
             }
         }
 
-        // Check obvious lookalike character substitutions (typosquatting)
+        if (isBankInRegistrable && hyphenParts.size >= 2 &&
+            hyphenParts.any { it in URGENT_BANK_LURE_WORDS }
+        ) {
+            reasons.add(
+                RiskReason(
+                    id = "misleading_brand_domain",
+                    title = "Misleading hyphenated lure on .bank.in domain",
+                    description = "The domain '$baseDomain' combines a bank name with urgent lure words using hyphens.",
+                    severity = ReasonSeverity.DANGER
+                )
+            )
+            return
+        }
+
+        // 3. TLD-swapped brand domains (e.g., hdfcbank.in, sbi.com, paytm.in, amazon.xyz)
+        //    Legitimate *.bank.in registrable domains are exempt from TLD-swap flagging.
+        if (!isBankInRegistrable) {
+            val tldSwapBrand = when {
+                baseWithoutTld in TrustedIndianDomains.strictTldSwapBrands -> baseWithoutTld
+                baseWithoutTld in GLOBAL_TLD_SWAP_CHECK_BRANDS &&
+                    (tld in HIGH_ABUSE_TLDS || tld in SUSPICIOUS_SWAP_TLDS) -> baseWithoutTld
+                else -> null
+            }
+            if (tldSwapBrand != null) {
+                reasons.add(
+                    RiskReason(
+                        id = "tld_swapped_brand_domain",
+                        title = "Unofficial domain ending for '$tldSwapBrand'",
+                        description = "The domain '$baseDomain' uses '$tldSwapBrand' with an unverified domain ending (.$tld), which is a common impersonation pattern.",
+                        severity = ReasonSeverity.DANGER
+                    )
+                )
+                return
+            }
+        }
+
+        // 4. Obvious lookalike character substitutions (typosquatting)
         val matchedTyposquat = TYPOSQUAT_PATTERNS.entries.firstOrNull { (pattern, _) ->
             baseWithoutTld.contains(pattern)
         }
@@ -533,19 +592,58 @@ class UrlAnalyzer {
             return
         }
 
-        // Fuzzy edit-distance & leet-normalized typosquatting check across domain tokens
-        val tokensToCheck = (listOf(baseWithoutTld) + hyphenParts).filter { it.length >= 4 }.distinct()
+        // 5. Fuzzy edit-distance & leet-normalized typosquatting check across domain tokens
+        val tokensToCheck = (listOf(baseWithoutTld) + hyphenParts)
+            .filter { it.length >= 3 }
+            .distinct()
         for (token in tokensToCheck) {
             val leetCandidates = normalizeLookalikes(token)
-            val fuzzyMatch = SENSITIVE_BRANDS.firstOrNull { brand ->
+            val hasLeetSubstitution = leetCandidates.any { it != token }
+
+            if (hasLeetSubstitution) {
+                val leetExactMatch = LEET_EXACT_BRANDS.firstOrNull { brand ->
+                    token != brand && leetCandidates.any { it == brand }
+                }
+                if (leetExactMatch != null) {
+                    reasons.add(
+                        RiskReason(
+                            id = "typosquat_domain",
+                            title = "Lookalike spelling of '$leetExactMatch'",
+                            description = "The website '$baseDomain' uses altered letters or numbers that look like '$leetExactMatch'.",
+                            severity = ReasonSeverity.DANGER
+                        )
+                    )
+                    return
+                }
+            }
+
+            if (token.length < 4) continue
+
+            val fuzzyMatch = FUZZY_BRANDS.firstOrNull { brand ->
                 if (token == brand) return@firstOrNull false
                 if (brand.length >= 5 && leetCandidates.any { it == brand }) {
                     return@firstOrNull true
                 }
-                if (brand.length >= 6 && kotlin.math.abs(token.length - brand.length) <= 1) {
-                    if (damerauLevenshteinDistance(token, brand) == 1) return@firstOrNull true
+                if (brand in TrustedIndianDomains.distinctiveFiveLetterFuzzyBrands &&
+                    kotlin.math.abs(token.length - brand.length) <= 1 &&
+                    damerauLevenshteinDistance(token, brand) == 1
+                ) {
+                    return@firstOrNull true
                 }
-                if (brand.length >= 8 && kotlin.math.abs(token.length - brand.length) <= 2) {
+                if (brand == "kotak" && token.length == 5 &&
+                    damerauLevenshteinDistance(token, brand) == 1 &&
+                    token != "kodak"
+                ) {
+                    return@firstOrNull true
+                }
+                if (brand.length >= 6 && kotlin.math.abs(token.length - brand.length) <= 1) {
+                    if (damerauLevenshteinDistance(token, brand) == 1 ||
+                        (hasLeetSubstitution && leetCandidates.any { damerauLevenshteinDistance(it, brand) == 1 })
+                    ) {
+                        return@firstOrNull true
+                    }
+                }
+                if (brand.length >= 8 && brand != "firstcry" && kotlin.math.abs(token.length - brand.length) <= 2) {
                     if (damerauLevenshteinDistance(token, brand) <= 2) return@firstOrNull true
                 }
                 false
@@ -564,10 +662,63 @@ class UrlAnalyzer {
         }
     }
 
+    private fun findSpoofedBrandInSubdomains(subdomainLabels: List<String>): String? {
+        for (label in subdomainLabels) {
+            val parts = label.split('-')
+            val dehyphenated = label.replace("-", "")
+            DISTINCTIVE_BRANDS.firstOrNull { brand ->
+                label == brand || label.contains(brand) || dehyphenated.contains(brand)
+            }?.let { return it }
+
+            UNAMBIGUOUS_ACRONYM_BRANDS.firstOrNull { brand ->
+                label == brand ||
+                    parts.contains(brand) ||
+                    (brand.length >= 4 && label.contains(brand)) ||
+                    ((label.startsWith(brand) || label.endsWith(brand)) &&
+                        DECEPTIVE_DOMAIN_WORDS.any { label.contains(it) })
+            }?.let { return it }
+
+            EXACT_TOKEN_BRANDS.firstOrNull { brand ->
+                label == brand ||
+                    parts.contains(brand) ||
+                    (brand != "cred" && brand != "utkarsh" &&
+                        (label.startsWith(brand) || label.endsWith(brand)) &&
+                        DECEPTIVE_DOMAIN_WORDS.any { label.contains(it) })
+            }?.let { return it }
+        }
+        return null
+    }
+
+    private fun findBrandInComboDomain(
+        baseWithoutTld: String,
+        hyphenParts: List<String>,
+        dehyphenatedBase: String
+    ): String? {
+        DISTINCTIVE_BRANDS.firstOrNull { brand ->
+            baseWithoutTld != brand && dehyphenatedBase != brand &&
+                (hyphenParts.contains(brand) || baseWithoutTld.contains(brand) || dehyphenatedBase.contains(brand))
+        }?.let { return it }
+
+        UNAMBIGUOUS_ACRONYM_BRANDS.firstOrNull { brand ->
+            baseWithoutTld != brand &&
+                (hyphenParts.contains(brand) ||
+                    (brand.length >= 4 && baseWithoutTld.contains(brand)) ||
+                    ((baseWithoutTld.startsWith(brand) || baseWithoutTld.endsWith(brand)) &&
+                        DECEPTIVE_DOMAIN_WORDS.any { baseWithoutTld.contains(it) }))
+        }?.let { return it }
+
+        EXACT_TOKEN_BRANDS.firstOrNull { brand ->
+            baseWithoutTld != brand && hyphenParts.contains(brand)
+        }?.let { return it }
+
+        return null
+    }
+
     private fun normalizeLookalikes(input: String): List<String> {
         val base = input
             .replace('0', 'o')
             .replace('3', 'e')
+            .replace('4', 'a')
             .replace('5', 's')
             .replace("rn", "m")
             .replace("vv", "w")
@@ -601,9 +752,13 @@ class UrlAnalyzer {
         return dp[m][n]
     }
 
-    private fun isTrustedBrandBase(baseDomain: String): Boolean {
-        val domainName = baseDomain.substringBefore('.')
-        return domainName in SENSITIVE_BRANDS || baseDomain in TRUSTED_EXACT_DOMAINS
+    private fun isExplicitlyTrustedDomain(baseDomain: String, fullHost: String): Boolean {
+        return baseDomain in TRUSTED_EXACT_DOMAINS || fullHost in TrustedIndianDomains.trustedExactHosts
+    }
+
+    private fun isTrustedBrandBase(baseDomain: String, fullHost: String = baseDomain): Boolean {
+        return isExplicitlyTrustedDomain(baseDomain, fullHost) ||
+            TrustedIndianDomains.isLegitimateBankInRegistrableDomain(baseDomain)
     }
 
     private fun extractAuthority(url: String): String {
@@ -711,22 +866,76 @@ class UrlAnalyzer {
             "zip", "mov", "work", "loan", "win", "bid", "buzz"
         )
 
-        private val SENSITIVE_BRANDS = setOf(
-            "paypal", "google", "apple", "amazon", "microsoft", "whatsapp",
-            "facebook", "instagram", "netflix", "chase", "wellsfargo",
-            "bankofamerica", "citibank", "hdfcbank", "icicibank", "onlinesbi",
-            "sbi", "paytm", "phonepe", "fedex", "dhl", "usps", "linkedin"
+        private val SUSPICIOUS_SWAP_TLDS = setOf(
+            "net", "org", "info", "biz", "online", "site", "store",
+            "shop", "icu", "vip", "cc", "pw", "ws", "club"
         )
 
-        private val TRUSTED_EXACT_DOMAINS = setOf(
-            "sbi.co.in", "hdfcbank.com", "icicibank.com", "amazon.in",
-            "amazon.co.uk", "google.co.in", "paypal.me"
+        private val GLOBAL_DISTINCTIVE_BRANDS = setOf(
+            "paypal", "google", "microsoft", "whatsapp", "facebook",
+            "instagram", "netflix", "wellsfargo", "bankofamerica",
+            "fedex", "linkedin"
         )
+
+        private val DISTINCTIVE_BRANDS =
+            GLOBAL_DISTINCTIVE_BRANDS + TrustedIndianDomains.distinctiveBrands
+
+        private val UNAMBIGUOUS_ACRONYM_BRANDS =
+            TrustedIndianDomains.unambiguousAcronymBrands + setOf("dhl", "usps")
+
+        private val EXACT_TOKEN_BRANDS =
+            TrustedIndianDomains.exactTokenBrands + setOf("apple", "chase")
+
+        private val STRICT_COMBO_BRANDS = setOf(
+            "hdfcbank", "icicibank", "axisbank", "yesbank", "idbibank",
+            "idfcfirstbank", "canarabank", "bankofbaroda", "bankofindia",
+            "bankofmaharashtra", "unionbankofindia", "onlinesbi", "paytmbank",
+            "jiopaymentsbank", "airtelpayments", "flipkart", "phonepe",
+            "bhimupi", "mobikwik", "freecharge", "razorpay", "swiggy",
+            "zomato", "myntra", "meesho", "bigbasket", "blinkit",
+            "zeptonow", "pharmeasy", "makemytrip"
+        )
+
+        private val GLOBAL_TLD_SWAP_CHECK_BRANDS =
+            GLOBAL_DISTINCTIVE_BRANDS +
+                TrustedIndianDomains.globalBrandsWithAbuseTldCheck +
+                setOf("apple", "chase", "dhl", "usps")
+
+        private val LEET_EXACT_BRANDS =
+            DISTINCTIVE_BRANDS + UNAMBIGUOUS_ACRONYM_BRANDS + setOf("apple", "axis")
+
+        private val FUZZY_BRANDS =
+            DISTINCTIVE_BRANDS + setOf("apple", "chase")
+
+        private val GLOBAL_TRUSTED_DOMAINS = setOf(
+            "paypal.com", "paypal.me",
+            "google.com", "google.co.in", "google.co.uk",
+            "apple.com", "microsoft.com", "whatsapp.com",
+            "facebook.com", "instagram.com", "netflix.com",
+            "chase.com", "wellsfargo.com", "bankofamerica.com",
+            "citibank.com", "hsbc.com", "barclays.com", "barclays.co.uk",
+            "airtel.com", "fedex.com", "dhl.com", "usps.com", "linkedin.com",
+            "amazon.co.uk", "amazon.de", "amazon.ca", "amazon.co.jp", "amazon.fr"
+        )
+
+        private val TRUSTED_EXACT_DOMAINS =
+            GLOBAL_TRUSTED_DOMAINS + TrustedIndianDomains.trustedRegistrableDomains
 
         private val DECEPTIVE_DOMAIN_WORDS = setOf(
             "secure", "verify", "login", "signin", "update", "support",
             "account", "alert", "billing", "refund", "otp", "kyc",
-            "bank", "official", "service", "unlock", "helpdesk", "confirm"
+            "bank", "official", "service", "unlock", "helpdesk", "confirm",
+            "online", "india", "banking", "netbanking", "payment", "payments",
+            "wallet", "cashback", "reward", "rewards", "offer", "offers",
+            "deal", "deals", "sale", "portal", "helpline", "customercare",
+            "care", "recharge", "upi", "card", "cards", "claim", "bonus", "gift"
+        )
+
+        private val URGENT_BANK_LURE_WORDS = setOf(
+            "secure", "verify", "login", "signin", "update", "support",
+            "account", "alert", "billing", "refund", "otp", "kyc",
+            "official", "unlock", "helpdesk", "confirm", "password",
+            "suspend", "urgent", "claim", "prize", "netbanking"
         )
 
         private val URGENT_PHISHING_KEYWORDS = listOf(
@@ -757,7 +966,7 @@ class UrlAnalyzer {
         private val TWO_LEVEL_PUBLIC_SUFFIXES = setOf(
             "co.uk", "org.uk", "gov.uk", "ac.uk",
             "com.au", "net.au", "org.au", "gov.au",
-            "co.in", "net.in", "org.in", "gov.in", "ac.in",
+            "co.in", "net.in", "org.in", "gov.in", "ac.in", "bank.in",
             "co.jp", "ne.jp", "or.jp",
             "com.br", "com.mx", "co.nz", "co.za"
         )
